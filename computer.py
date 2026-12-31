@@ -81,7 +81,7 @@ def home():
     </style></head><body>
     <h1>🖥️ My CPU</h1>
     <div class='wrap'>
-        <div class='card' id='info'>Loading...</div>
+        <div class='card' id='visitor'>Tumhara device padh raha hu...</div>
         <div><div id='model'></div><p>Drag the chip to rotate it 👆</p></div>
     </div>
     <script src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'></script>
@@ -197,7 +197,40 @@ def home():
         if(!dragging)cpu.rotation.y+=0.008;
         renderer.render(scene,camera);
     })();
-
+    async function visitor(){
+        let ua = navigator.userAgent;
+        let system = "Pata nahi";
+        if (ua.includes("Windows")) system = "Windows PC";
+        else if (ua.includes("Android")) system = "Android phone";
+        else if (ua.includes("iPhone") || ua.includes("iPad")) system = "iPhone / iPad";
+        else if (ua.includes("Mac")) system = "Mac";
+        else if (ua.includes("Linux")) system = "Linux";
+        let browser = "Pata nahi";
+        if (ua.includes("Edg")) browser = "Edge";
+        else if (ua.includes("Chrome")) browser = "Chrome";
+        else if (ua.includes("Firefox")) browser = "Firefox";
+        else if (ua.includes("Safari")) browser = "Safari";
+        let battery = "";
+        try {
+            let b = await navigator.getBattery();
+            battery = Math.round(b.level * 100) + "%" + (b.charging ? " (charge ho raha hai)" : "");
+        } catch(e) {}
+        let net = navigator.connection ? navigator.connection.effectiveType : "";
+        let row = (k,v) => v ? "<tr><td><b>"+k+"</b></td><td>"+v+"</td></tr>" : "";
+        document.getElementById('visitor').innerHTML =
+            "<h3>📱 Tumhara Device</h3><table>" +
+            row("Device", system) +
+            row("Browser", browser) +
+            row("CPU cores", navigator.hardwareConcurrency) +
+            row("RAM (lagbhag)", navigator.deviceMemory ? navigator.deviceMemory + " GB ya zyada" : null) +
+            row("Screen", screen.width + " x " + screen.height) +
+            row("Battery", battery) +
+            row("Network", net) +
+            row("Bhasha", navigator.language) +
+            row("Chhune wali screen", navigator.maxTouchPoints > 0 ? "Haan" : "Nahi") +
+            "</table><p>CPU ka naam browser chhupata hai, isliye wo yaha nahi aa sakta.</p>";
+    }
+    visitor();
     let plateDone=false;
     async function load(){
         let d=await (await fetch('/api/cpu')).json();
