@@ -24,9 +24,11 @@ def cpu_info():
     swap = psutil.swap_memory()
     temp = None
     try:
-        temps = psutil.sensors_temperatures()
+              temps = psutil.sensors_temperatures()
         if temps:
-            temp = round(list(temps.values())[0][0].current, 1)
+            t = list(temps.values())[0][0].current
+            if 0 < t < 120:
+                temp = round(t, 1)
     except Exception:
         pass
     try:
@@ -36,7 +38,7 @@ def cpu_info():
     up = int(time.time() - psutil.boot_time())
     return jsonify({
         "name": info.get("model name") or platform.processor() or platform.machine(),
-        "vendor": info.get("vendor_id", "Unknown"),
+                "vendor": info.get("vendor_id", "Unknown").replace("Authentic", "").replace("Genuine", ""),
         "family": info.get("cpu family"), "model": info.get("model"),
         "stepping": info.get("stepping"),
         "cache": info.get("cache size"),
@@ -213,7 +215,7 @@ def home():
             row("System",d.system+" ("+d.architecture+")")+
             row("Cores",d.physical_cores+" physical / "+d.total_cores+" total")+
             row("Speed now",d.frequency_mhz+" MHz")+
-            row("Speed range",(d.min_frequency_mhz||"?")+" - "+(d.max_frequency_mhz||"?")+" MHz")+
+                        row("Speed range",d.max_frequency_mhz? (d.min_frequency_mhz||0)+" - "+d.max_frequency_mhz+" MHz":null)+
             row("Temperature",d.temperature? d.temperature+"°C":null)+
             row("Load (1/5/15 min)",d.load_average? d.load_average.join(" / "):null)+
             row("Running since",d.uptime+" ago")+
