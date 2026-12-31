@@ -1,3 +1,4 @@
+
 from flask import Flask, jsonify
 import psutil, platform, os, time
 
@@ -24,11 +25,8 @@ def cpu_info():
     swap = psutil.swap_memory()
     temp = None
     try:
-        temps = psutil.sensors_temperatures()
-        if temps:
-            t = list(temps.values())[0][0].current
-            if 0 < t < 120:
-                temp = round(t, 1)
+        t = list(psutil.sensors_temperatures().values())[0][0].current
+        temp = round(t, 1) if 0 < t < 120 else None
     except Exception:
         pass
     try:
@@ -38,7 +36,7 @@ def cpu_info():
     up = int(time.time() - psutil.boot_time())
     return jsonify({
         "name": info.get("model name") or platform.processor() or platform.machine(),
-                "vendor": info.get("vendor_id", "Unknown").replace("Authentic", "").replace("Genuine", ""),
+        "vendor": info.get("vendor_id", "Unknown").replace("Authentic", "").replace("Genuine", ""),
         "family": info.get("cpu family"), "model": info.get("model"),
         "stepping": info.get("stepping"),
         "cache": info.get("cache size"),
@@ -54,8 +52,6 @@ def cpu_info():
         "temperature": temp,
         "load_average": load,
         "uptime": f"{up//3600}h {(up%3600)//60}m",
-        "context_switches": stats.ctx_switches,
-        "interrupts": stats.interrupts,
         "ram_total_gb": round(mem.total / 1e9, 1),
         "ram_used_gb": round(mem.used / 1e9, 1),
         "ram_used_percent": mem.percent,
@@ -79,9 +75,10 @@ def home():
     #model{width:380px;height:380px;cursor:grab}
     td{padding:3px 8px 3px 0}
     </style></head><body>
-    <h1>🖥️ My CPU</h1>
+    <h1>🖥️ CPU Information</h1>
     <div class='wrap'>
-        <div class='card' id='visitor'>Tumhara device padh raha hu...</div>
+        <div class='card' id='info'>Loading...</div>
+        <div class='card' id='visitor'>Reading your device...</div>
         <div><div id='model'></div><p>Drag the chip to rotate it 👆</p></div>
     </div>
     <script src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'></script>
@@ -96,7 +93,6 @@ def home():
     let l1 = new THREE.PointLight(0xffffff, 1.2); l1.position.set(5,6,5); scene.add(l1);
     let l2 = new THREE.PointLight(0x9d4edd, 0.9); l2.position.set(-5,3,-4); scene.add(l2);
 
-    // circuit board texture
     function boardTexture(){
         let c=document.createElement('canvas'); c.width=c.height=512;
         let g=c.getContext('2d');
@@ -107,12 +103,10 @@ def home():
             let x=Math.random()*512, y=Math.random()*512;
             g.moveTo(x,y); g.lineTo(x+(Math.random()*160-80),y);
             g.lineTo(x+(Math.random()*160-80), y+(Math.random()*160-80)); g.stroke();
-            g.fillStyle='#d4af37'; g.beginPath();
-            g.arc(x,y,4,0,7); g.fill();
+            g.fillStyle='#d4af37'; g.beginPath(); g.arc(x,y,4,0,7); g.fill();
         }
         return new THREE.CanvasTexture(c);
     }
-    // metal plate texture with engraved text
     let plateCanvas=document.createElement('canvas');
     plateCanvas.width=plateCanvas.height=512;
     let plateTex=new THREE.CanvasTexture(plateCanvas);
@@ -134,7 +128,6 @@ def home():
         g.fillText(line,256,y);
         g.font='22px Arial'; g.fillStyle='#777';
         g.fillText('SOCKET LGA • MADE FOR ASHMIT',256,430);
-        // gold corner triangle, like a real CPU
         g.fillStyle='#d4af37'; g.beginPath();
         g.moveTo(18,494); g.lineTo(80,494); g.lineTo(18,432); g.fill();
         plateTex.needsUpdate=true;
@@ -145,22 +138,15 @@ def home():
     let board=new THREE.Mesh(new THREE.BoxGeometry(3.6,0.14,3.6),
         new THREE.MeshStandardMaterial({map:boardTexture(), roughness:.6}));
     cpu.add(board);
-    // black frame under the plate
     let frame=new THREE.Mesh(new THREE.BoxGeometry(2.5,0.16,2.5),
         new THREE.MeshStandardMaterial({color:0x1a1a1a, roughness:.5}));
     frame.position.y=0.14; cpu.add(frame);
-    // metal heat spreader plate
     let plateMat=new THREE.MeshStandardMaterial(
         {map:plateTex, metalness:.85, roughness:.3, emissive:0x220044});
+    let side=new THREE.MeshStandardMaterial({color:0xc0c0c0,metalness:.9,roughness:.3});
     let plate=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.22,2.3),
-        [new THREE.MeshStandardMaterial({color:0xc0c0c0,metalness:.9,roughness:.3}),
-         new THREE.MeshStandardMaterial({color:0xc0c0c0,metalness:.9,roughness:.3}),
-         plateMat,
-         new THREE.MeshStandardMaterial({color:0x888888}),
-         new THREE.MeshStandardMaterial({color:0xc0c0c0,metalness:.9,roughness:.3}),
-         new THREE.MeshStandardMaterial({color:0xc0c0c0,metalness:.9,roughness:.3})]);
+        [side,side,plateMat,new THREE.MeshStandardMaterial({color:0x888888}),side,side]);
     plate.position.y=0.32; cpu.add(plate);
-    // corner screws
     let screwMat=new THREE.MeshStandardMaterial({color:0xdddddd,metalness:1,roughness:.2});
     for(let sx of [-1,1]) for(let sz of [-1,1]){
         let s=new THREE.Mesh(new THREE.CylinderGeometry(0.11,0.11,0.07,20),screwMat);
@@ -169,15 +155,14 @@ def home():
             new THREE.MeshStandardMaterial({color:0x555555}));
         slot.position.set(sx*1.6,0.145,sz*1.6); slot.rotation.y=sx*sz; cpu.add(slot);
     }
-    // small capacitors around the plate
     let capMat=new THREE.MeshStandardMaterial({color:0x8a6d2f,metalness:.8,roughness:.4});
     for(let i=0;i<28;i++){
-        let side=i%4, pos=-1.35+(i%7)*0.45;
+        let side2=i%4, pos=-1.35+(i%7)*0.45;
         let cap=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.12,0.1),capMat);
-        if(side==0)cap.position.set(pos,0.12,1.48);
-        if(side==1)cap.position.set(pos,0.12,-1.48);
-        if(side==2){cap.position.set(1.48,0.12,pos);cap.rotation.y=Math.PI/2;}
-        if(side==3){cap.position.set(-1.48,0.12,pos);cap.rotation.y=Math.PI/2;}
+        if(side2==0)cap.position.set(pos,0.12,1.48);
+        if(side2==1)cap.position.set(pos,0.12,-1.48);
+        if(side2==2){cap.position.set(1.48,0.12,pos);cap.rotation.y=Math.PI/2;}
+        if(side2==3){cap.position.set(-1.48,0.12,pos);cap.rotation.y=Math.PI/2;}
         cpu.add(cap);
     }
     scene.add(cpu);
@@ -197,40 +182,39 @@ def home():
         if(!dragging)cpu.rotation.y+=0.008;
         renderer.render(scene,camera);
     })();
+
     async function visitor(){
-        let ua = navigator.userAgent;
-        let system = "Pata nahi";
-        if (ua.includes("Windows")) system = "Windows PC";
-        else if (ua.includes("Android")) system = "Android phone";
-        else if (ua.includes("iPhone") || ua.includes("iPad")) system = "iPhone / iPad";
-        else if (ua.includes("Mac")) system = "Mac";
-        else if (ua.includes("Linux")) system = "Linux";
-        let browser = "Pata nahi";
-        if (ua.includes("Edg")) browser = "Edge";
-        else if (ua.includes("Chrome")) browser = "Chrome";
-        else if (ua.includes("Firefox")) browser = "Firefox";
-        else if (ua.includes("Safari")) browser = "Safari";
-        let battery = "";
-        try {
-            let b = await navigator.getBattery();
-            battery = Math.round(b.level * 100) + "%" + (b.charging ? " (charge ho raha hai)" : "");
-        } catch(e) {}
-        let net = navigator.connection ? navigator.connection.effectiveType : "";
-        let row = (k,v) => v ? "<tr><td><b>"+k+"</b></td><td>"+v+"</td></tr>" : "";
-        document.getElementById('visitor').innerHTML =
-            "<h3>📱 Tumhara Device</h3><table>" +
-            row("Device", system) +
-            row("Browser", browser) +
-            row("CPU cores", navigator.hardwareConcurrency) +
-            row("RAM (lagbhag)", navigator.deviceMemory ? navigator.deviceMemory + " GB ya zyada" : null) +
-            row("Screen", screen.width + " x " + screen.height) +
-            row("Battery", battery) +
-            row("Network", net) +
-            row("Bhasha", navigator.language) +
-            row("Chhune wali screen", navigator.maxTouchPoints > 0 ? "Haan" : "Nahi") +
-            "</table><p>CPU ka naam browser chhupata hai, isliye wo yaha nahi aa sakta.</p>";
+        let ua=navigator.userAgent, system="Unknown";
+        if(ua.includes("Windows"))system="Windows PC";
+        else if(ua.includes("Android"))system="Android Phone";
+        else if(ua.includes("iPhone")||ua.includes("iPad"))system="iPhone / iPad";
+        else if(ua.includes("Mac"))system="Mac";
+        else if(ua.includes("Linux"))system="Linux";
+        let browser="Unknown";
+        if(ua.includes("Edg"))browser="Edge";
+        else if(ua.includes("Chrome"))browser="Chrome";
+        else if(ua.includes("Firefox"))browser="Firefox";
+        else if(ua.includes("Safari"))browser="Safari";
+        let battery="";
+        try{
+            let b=await navigator.getBattery();
+            battery=Math.round(b.level*100)+"%"+(b.charging?" (Charging)":"");
+        }catch(e){}
+        let net=navigator.connection?navigator.connection.effectiveType:"";
+        let row=(k,v)=>v?"<tr><td><b>"+k+"</b></td><td>"+v+"</td></tr>":"";
+        document.getElementById('visitor').innerHTML=
+            "<h3>📱 Your Device</h3><table>"+
+            row("Device",system)+row("Browser",browser)+
+            row("CPU Cores",navigator.hardwareConcurrency)+
+            row("RAM (approx.)",navigator.deviceMemory?navigator.deviceMemory+" GB or more":null)+
+            row("Screen",screen.width+" x "+screen.height)+
+            row("Battery",battery)+row("Network",net)+
+            row("Language",navigator.language)+
+            row("Touch Screen",navigator.maxTouchPoints>0?"Yes":"No")+
+            "</table><p>The browser hides your CPU name, so it cannot be shown here.</p>";
     }
     visitor();
+
     let plateDone=false;
     async function load(){
         let d=await (await fetch('/api/cpu')).json();
@@ -238,23 +222,22 @@ def home():
         let cores=d.per_core.map((u,i)=>
             "Core "+(i+1)+": "+u+"%<div class='bar'>"+
             "<div class='fill' style='width:"+u+"%'></div></div>").join("");
-        let row=(k,v)=>v? "<tr><td><b>"+k+"</b></td><td>"+v+"</td></tr>" : "";
+        let row=(k,v)=>v?"<tr><td><b>"+k+"</b></td><td>"+v+"</td></tr>":"";
         document.getElementById('info').innerHTML=
-            "<h3>"+d.name+"</h3><table>"+
+            "<h3>🖥️ Server CPU</h3><p><b>"+d.name+"</b></p><table>"+
             row("Company",d.vendor)+
-            row("Family / Model / Stepping",
-                [d.family,d.model,d.stepping].filter(Boolean).join(" / "))+
+            row("Family / Model / Stepping",[d.family,d.model,d.stepping].filter(Boolean).join(" / "))+
             row("Cache",d.cache)+
             row("System",d.system+" ("+d.architecture+")")+
             row("Cores",d.physical_cores+" physical / "+d.total_cores+" total")+
-            row("Speed now",d.frequency_mhz+" MHz")+
-                        row("Speed range",d.max_frequency_mhz? (d.min_frequency_mhz||0)+" - "+d.max_frequency_mhz+" MHz":null)+
-            row("Temperature",d.temperature? d.temperature+"°C":null)+
-            row("Load (1/5/15 min)",d.load_average? d.load_average.join(" / "):null)+
-            row("Running since",d.uptime+" ago")+
+            row("Current Speed",d.frequency_mhz+" MHz")+
+            row("Speed Range",d.max_frequency_mhz?(d.min_frequency_mhz||0)+" - "+d.max_frequency_mhz+" MHz":null)+
+            row("Temperature",d.temperature?d.temperature+"°C":null)+
+            row("Load (1/5/15 min)",d.load_average?d.load_average.join(" / "):null)+
+            row("Running Since",d.uptime+" ago")+
             row("RAM",d.ram_used_gb+" / "+d.ram_total_gb+" GB ("+d.ram_used_percent+"%)")+
             row("Swap",d.swap_total_gb+" GB ("+d.swap_used_percent+"% used)")+
-            "</table><h4>Total CPU usage: "+d.usage+"%</h4>"+cores;
+            "</table><h4>Total CPU Usage: "+d.usage+"%</h4>"+cores;
         plateMat.emissive.setRGB(d.usage/100*0.7,0,(1-d.usage/100)*0.35);
     }
     load(); setInterval(load,2000);
