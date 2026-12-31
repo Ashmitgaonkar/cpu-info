@@ -1,20 +1,45 @@
 from flask import Flask, jsonify
-import psutil, platform, os
+import psutil, platform, os, time
 
 app = Flask(__name__)
 
+def cpu_details():
+    d = {}
+    try:
+        with open("/proc/cpuinfo") as f:
+            for line in f:
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    d.setdefault(k.strip(), v.strip())
+    except Exception:
+        pass
+    return d
+
 @app.route("/api/cpu")
 def cpu_info():
+    info = cpu_details()
     freq = psutil.cpu_freq()
+    stats = psutil.cpu_stats()
+    mem = psutil.virtual_memory()
+    swap = psutil.swap_memory()
     temp = None
     try:
         temps = psutil.sensors_temperatures()
         if temps:
-            temp = list(temps.values())[0][0].current
+            temp = round(list(temps.values())[0][0].current, 1)
     except Exception:
         pass
+    try:
+        load = [round(x, 2) for x in psutil.getloadavg()]
+    except Exception:
+        load = None
+    up = int(time.time() - psutil.boot_time())
     return jsonify({
-        "name": platform.processor() or platform.machine(),
+        "name": info.get("model name") or platform.processor() or platform.machine(),
+        "vendor": info.get("vendor_id", "Unknown"),
+        "family": info.get("cpu family"), "model": info.get("model"),
+        "stepping": info.get("stepping"),
+        "cache": info.get("cache size"),
         "system": platform.system() + " " + platform.release(),
         "architecture": platform.machine(),
         "physical_cores": psutil.cpu_count(logical=False),
@@ -22,11 +47,18 @@ def cpu_info():
         "usage": psutil.cpu_percent(interval=0.3),
         "per_core": psutil.cpu_percent(interval=0.3, percpu=True),
         "frequency_mhz": round(freq.current) if freq else None,
-        "max_frequency_mhz": round(freq.max) if freq else None,
+        "min_frequency_mhz": round(freq.min) if freq and freq.min else None,
+        "max_frequency_mhz": round(freq.max) if freq and freq.max else None,
         "temperature": temp,
-        "ram_total_gb": round(psutil.virtual_memory().total / 1e9, 1),
-        "ram_used_percent": psutil.virtual_memory().percent,
-        "boot_time": psutil.boot_time(),
+        "load_average": load,
+        "uptime": f"{up//3600}h {(up%3600)//60}m",
+        "context_switches": stats.ctx_switches,
+        "interrupts": stats.interrupts,
+        "ram_total_gb": round(mem.total / 1e9, 1),
+        "ram_used_gb": round(mem.used / 1e9, 1),
+        "ram_used_percent": mem.percent,
+        "swap_total_gb": round(swap.total / 1e9, 1),
+        "swap_used_percent": swap.percent,
     })
 
 @app.route("/")
@@ -39,95 +71,158 @@ def home():
          color:white;margin:0;padding:20px;text-align:center}
     .wrap{display:flex;flex-wrap:wrap;justify-content:center;gap:20px}
     .card{background:rgba(128,0,255,.18);border:1px solid #9d4edd;border-radius:15px;
-          padding:20px;width:340px;text-align:left}
-    .bar{background:#333;border-radius:10px;height:16px;overflow:hidden;margin:4px 0 10px}
+          padding:20px;width:360px;text-align:left}
+    .bar{background:#333;border-radius:10px;height:14px;overflow:hidden;margin:3px 0 8px}
     .fill{background:linear-gradient(90deg,#9d4edd,#ff1493);height:100%;transition:width .5s}
-    #model{width:360px;height:360px;cursor:grab}
+    #model{width:380px;height:380px;cursor:grab}
+    td{padding:3px 8px 3px 0}
     </style></head><body>
     <h1>🖥️ My CPU</h1>
     <div class='wrap'>
         <div class='card' id='info'>Loading...</div>
-        <div>
-            <div id='model'></div>
-            <p>Drag the chip to rotate it 👆</p>
-        </div>
+        <div><div id='model'></div><p>Drag the chip to rotate it 👆</p></div>
     </div>
-
     <script src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'></script>
     <script>
-    // ---- 3D CPU model ----
     let scene = new THREE.Scene();
-    let camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
-    camera.position.set(4, 4, 6); camera.lookAt(0, 0, 0);
-    let renderer = new THREE.WebGLRenderer({alpha: true, antialias: true});
-    renderer.setSize(360, 360);
+    let camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+    camera.position.set(4.2, 4.2, 6); camera.lookAt(0, 0, 0);
+    let renderer = new THREE.WebGLRenderer({alpha:true, antialias:true});
+    renderer.setSize(380, 380);
     document.getElementById('model').appendChild(renderer.domElement);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+    let l1 = new THREE.PointLight(0xffffff, 1.2); l1.position.set(5,6,5); scene.add(l1);
+    let l2 = new THREE.PointLight(0x9d4edd, 0.9); l2.position.set(-5,3,-4); scene.add(l2);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-    let light = new THREE.PointLight(0x9d4edd, 1.5);
-    light.position.set(5, 5, 5); scene.add(light);
-
-    let cpu = new THREE.Group();
-    // green board
-    let board = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, 0.15, 3.4),
-        new THREE.MeshStandardMaterial({color: 0x0b6e2f}));
-    cpu.add(board);
-    // silver chip top (this glows with usage)
-    let chipMat = new THREE.MeshStandardMaterial(
-        {color: 0xc0c0c0, metalness: 0.9, roughness: 0.25,
-         emissive: 0x330066});
-    let chip = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.35, 2.2), chipMat);
-    chip.position.y = 0.25; cpu.add(chip);
-    // gold pins around the chip
-    let pinMat = new THREE.MeshStandardMaterial({color: 0xffd700, metalness: 1});
-    for (let i = -5; i <= 5; i++) {
-        for (let side of [-1, 1]) {
-            let p1 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 0.35), pinMat);
-            p1.position.set(i * 0.28, 0.1, side * 1.45); cpu.add(p1);
-            let p2 = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.1, 0.12), pinMat);
-            p2.position.set(side * 1.45, 0.1, i * 0.28); cpu.add(p2);
+    // circuit board texture
+    function boardTexture(){
+        let c=document.createElement('canvas'); c.width=c.height=512;
+        let g=c.getContext('2d');
+        g.fillStyle='#0a5c2e'; g.fillRect(0,0,512,512);
+        g.strokeStyle='#0e7a3c'; g.lineWidth=3;
+        for(let i=0;i<70;i++){
+            g.beginPath();
+            let x=Math.random()*512, y=Math.random()*512;
+            g.moveTo(x,y); g.lineTo(x+(Math.random()*160-80),y);
+            g.lineTo(x+(Math.random()*160-80), y+(Math.random()*160-80)); g.stroke();
+            g.fillStyle='#d4af37'; g.beginPath();
+            g.arc(x,y,4,0,7); g.fill();
         }
+        return new THREE.CanvasTexture(c);
+    }
+    // metal plate texture with engraved text
+    let plateCanvas=document.createElement('canvas');
+    plateCanvas.width=plateCanvas.height=512;
+    let plateTex=new THREE.CanvasTexture(plateCanvas);
+    function drawPlate(name, vendor){
+        let g=plateCanvas.getContext('2d');
+        let grad=g.createLinearGradient(0,0,512,512);
+        grad.addColorStop(0,'#e8e8e8'); grad.addColorStop(.5,'#b8b8b8');
+        grad.addColorStop(1,'#d8d8d8');
+        g.fillStyle=grad; g.fillRect(0,0,512,512);
+        g.strokeStyle='#999'; g.lineWidth=4; g.strokeRect(18,18,476,476);
+        g.fillStyle='#555'; g.textAlign='center';
+        g.font='bold 44px Arial'; g.fillText(vendor||'CPU',256,150);
+        g.font='26px Arial';
+        let words=(name||'').split(' '), line='', y=230;
+        for(let w of words){
+            if((line+' '+w).length>24){g.fillText(line,256,y); y+=38; line=w;}
+            else line=line?line+' '+w:w;
+        }
+        g.fillText(line,256,y);
+        g.font='22px Arial'; g.fillStyle='#777';
+        g.fillText('SOCKET LGA • MADE FOR ASHMIT',256,430);
+        // gold corner triangle, like a real CPU
+        g.fillStyle='#d4af37'; g.beginPath();
+        g.moveTo(18,494); g.lineTo(80,494); g.lineTo(18,432); g.fill();
+        plateTex.needsUpdate=true;
+    }
+    drawPlate('Loading...','CPU');
+
+    let cpu=new THREE.Group();
+    let board=new THREE.Mesh(new THREE.BoxGeometry(3.6,0.14,3.6),
+        new THREE.MeshStandardMaterial({map:boardTexture(), roughness:.6}));
+    cpu.add(board);
+    // black frame under the plate
+    let frame=new THREE.Mesh(new THREE.BoxGeometry(2.5,0.16,2.5),
+        new THREE.MeshStandardMaterial({color:0x1a1a1a, roughness:.5}));
+    frame.position.y=0.14; cpu.add(frame);
+    // metal heat spreader plate
+    let plateMat=new THREE.MeshStandardMaterial(
+        {map:plateTex, metalness:.85, roughness:.3, emissive:0x220044});
+    let plate=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.22,2.3),
+        [new THREE.MeshStandardMaterial({color:0xc0c0c0,metalness:.9,roughness:.3}),
+         new THREE.MeshStandardMaterial({color:0xc0c0c0,metalness:.9,roughness:.3}),
+         plateMat,
+         new THREE.MeshStandardMaterial({color:0x888888}),
+         new THREE.MeshStandardMaterial({color:0xc0c0c0,metalness:.9,roughness:.3}),
+         new THREE.MeshStandardMaterial({color:0xc0c0c0,metalness:.9,roughness:.3})]);
+    plate.position.y=0.32; cpu.add(plate);
+    // corner screws
+    let screwMat=new THREE.MeshStandardMaterial({color:0xdddddd,metalness:1,roughness:.2});
+    for(let sx of [-1,1]) for(let sz of [-1,1]){
+        let s=new THREE.Mesh(new THREE.CylinderGeometry(0.11,0.11,0.07,20),screwMat);
+        s.position.set(sx*1.6,0.1,sz*1.6); cpu.add(s);
+        let slot=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.02,0.035),
+            new THREE.MeshStandardMaterial({color:0x555555}));
+        slot.position.set(sx*1.6,0.145,sz*1.6); slot.rotation.y=sx*sz; cpu.add(slot);
+    }
+    // small capacitors around the plate
+    let capMat=new THREE.MeshStandardMaterial({color:0x8a6d2f,metalness:.8,roughness:.4});
+    for(let i=0;i<28;i++){
+        let side=i%4, pos=-1.35+(i%7)*0.45;
+        let cap=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.12,0.1),capMat);
+        if(side==0)cap.position.set(pos,0.12,1.48);
+        if(side==1)cap.position.set(pos,0.12,-1.48);
+        if(side==2){cap.position.set(1.48,0.12,pos);cap.rotation.y=Math.PI/2;}
+        if(side==3){cap.position.set(-1.48,0.12,pos);cap.rotation.y=Math.PI/2;}
+        cpu.add(cap);
     }
     scene.add(cpu);
 
-    let dragging = false, lastX = 0, lastY = 0;
-    renderer.domElement.addEventListener('pointerdown', e => {
-        dragging = true; lastX = e.clientX; lastY = e.clientY; });
-    window.addEventListener('pointerup', () => dragging = false);
-    window.addEventListener('pointermove', e => {
-        if (!dragging) return;
-        cpu.rotation.y += (e.clientX - lastX) * 0.01;
-        cpu.rotation.x += (e.clientY - lastY) * 0.01;
-        lastX = e.clientX; lastY = e.clientY;
+    let dragging=false,lastX=0,lastY=0;
+    renderer.domElement.addEventListener('pointerdown',e=>{
+        dragging=true;lastX=e.clientX;lastY=e.clientY;});
+    window.addEventListener('pointerup',()=>dragging=false);
+    window.addEventListener('pointermove',e=>{
+        if(!dragging)return;
+        cpu.rotation.y+=(e.clientX-lastX)*0.01;
+        cpu.rotation.x+=(e.clientY-lastY)*0.01;
+        lastX=e.clientX;lastY=e.clientY;
     });
-
-    function animate() {
+    (function animate(){
         requestAnimationFrame(animate);
-        if (!dragging) cpu.rotation.y += 0.01;
-        renderer.render(scene, camera);
-    }
-    animate();
+        if(!dragging)cpu.rotation.y+=0.008;
+        renderer.render(scene,camera);
+    })();
 
-    // ---- live CPU data ----
-    async function load() {
-        let d = await (await fetch('/api/cpu')).json();
-        let cores = d.per_core.map((u, i) =>
-            "Core " + (i + 1) + ": " + u + "%" +
-            "<div class='bar'><div class='fill' style='width:" + u + "%'></div></div>"
-        ).join("");
-        document.getElementById('info').innerHTML =
-            "<h3>" + d.name + "</h3>" +
-            "<p>System: " + d.system + " (" + d.architecture + ")</p>" +
-            "<p>Cores: " + d.physical_cores + " physical / " + d.total_cores + " total</p>" +
-            "<p>Speed: " + d.frequency_mhz + " MHz (max " + d.max_frequency_mhz + " MHz)</p>" +
-            (d.temperature ? "<p>Temperature: " + d.temperature + "°C</p>" : "") +
-            "<p>RAM: " + d.ram_total_gb + " GB, " + d.ram_used_percent + "% used</p>" +
-            "<h4>Total CPU usage: " + d.usage + "%</h4>" + cores;
-        // chip glows purple at low usage, red at high usage
-        chipMat.emissive.setRGB(d.usage / 100, 0, 1 - d.usage / 100);
+    let plateDone=false;
+    async function load(){
+        let d=await (await fetch('/api/cpu')).json();
+        if(!plateDone){drawPlate(d.name,d.vendor);plateDone=true;}
+        let cores=d.per_core.map((u,i)=>
+            "Core "+(i+1)+": "+u+"%<div class='bar'>"+
+            "<div class='fill' style='width:"+u+"%'></div></div>").join("");
+        let row=(k,v)=>v? "<tr><td><b>"+k+"</b></td><td>"+v+"</td></tr>" : "";
+        document.getElementById('info').innerHTML=
+            "<h3>"+d.name+"</h3><table>"+
+            row("Company",d.vendor)+
+            row("Family / Model / Stepping",
+                [d.family,d.model,d.stepping].filter(Boolean).join(" / "))+
+            row("Cache",d.cache)+
+            row("System",d.system+" ("+d.architecture+")")+
+            row("Cores",d.physical_cores+" physical / "+d.total_cores+" total")+
+            row("Speed now",d.frequency_mhz+" MHz")+
+            row("Speed range",(d.min_frequency_mhz||"?")+" - "+(d.max_frequency_mhz||"?")+" MHz")+
+            row("Temperature",d.temperature? d.temperature+"°C":null)+
+            row("Load (1/5/15 min)",d.load_average? d.load_average.join(" / "):null)+
+            row("Running since",d.uptime+" ago")+
+            row("RAM",d.ram_used_gb+" / "+d.ram_total_gb+" GB ("+d.ram_used_percent+"%)")+
+            row("Swap",d.swap_total_gb+" GB ("+d.swap_used_percent+"% used)")+
+            "</table><h4>Total CPU usage: "+d.usage+"%</h4>"+cores;
+        plateMat.emissive.setRGB(d.usage/100*0.7,0,(1-d.usage/100)*0.35);
     }
-    load(); setInterval(load, 2000);
+    load(); setInterval(load,2000);
     </script></body></html>
     """
 
