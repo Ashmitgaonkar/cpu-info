@@ -24,7 +24,7 @@ def cpu_info():
     swap = psutil.swap_memory()
     temp = None
     try:
-              temps = psutil.sensors_temperatures()
+        temps = psutil.sensors_temperatures()
         if temps:
             t = list(temps.values())[0][0].current
             if 0 < t < 120:
